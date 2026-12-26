@@ -1,0 +1,22 @@
+[Unit]
+Description=Diskot Bot - 24/7 Discord Voice Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/diskot-bot
+EnvironmentFile=/opt/diskot-bot/.env
+ExecStart=/opt/diskot-bot/.venv/bin/python /opt/diskot-bot/bot.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Hardening dasar
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

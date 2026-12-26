@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — Shinonome</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0f1117;
+      --card: #171a23;
+      --text: #e6e9f2;
+      --muted: #9aa3b8;
+      --accent: #5865f2;
+      --border: #262b38;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f7fb;
+        --card: #ffffff;
+        --text: #1b1f2a;
+        --muted: #5a6275;
+        --border: #e1e5ee;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+    }
+    main { max-width: 780px; margin: 40px auto; padding: 0 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px;
+    }
+    a { color: var(--accent); }
+    h1 { margin-top: 0; font-size: 1.9rem; }
+    h2 { margin-top: 28px; font-size: 1.2rem; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 24px; }
+    ul { padding-left: 20px; }
+    footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 0.9rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="card">
+      <p><a href="./index.html">&larr; Back to Shinonome Legal</a></p>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Application: <strong>Shinonome</strong> (App ID: <code>560463599064055808</code>) &middot; Team: <strong>nxtirfan</strong> &middot; Last updated: December 27, 2026</p>
+
+      <p>This Privacy Policy explains how the <strong>Shinonome</strong> Discord application ("the Bot") handles data when you interact with it on Discord. We follow a minimal-data approach and only access what is necessary to provide the Bot's commands.</p>
+
+      <h2>1. Data We Process Temporarily</h2>
+      <p>When you invoke a slash command or interact with the Bot, Discord sends standard interaction metadata so the Bot can respond:</p>
+      <ul>
+        <li><strong>Server (Guild) ID, Channel ID, and Voice State:</strong> Used in memory to display server info (<code>/server</code>), check connection status (<code>/voice</code>), and maintain voice channel connections (<code>/join</code>, <code>/leave</code>).</li>
+        <li><strong>User ID and Display Name:</strong> Used to display command footers (e.g., "Requested by") and to process explicit moderation commands (<code>/ban</code>).</li>
+        <li><strong>Basic Operational Logs:</strong> Runtime status messages (such as connection events, target channel IDs, and errors) may be written to local server logs for troubleshooting.</li>
+      </ul>
+
+      <h2>2. Data We Do NOT Collect</h2>
+      <ul>
+        <li>We do <strong>not</strong> read, store, or analyze message contents (the Bot does not use the Message Content privileged intent).</li>
+        <li>We do <strong>not</strong> collect member presence or activity data (the Bot does not use the Presence privileged intent).</li>
+        <li>We do <strong>not</strong> record, store, or transmit voice audio (the Bot connects with self-deaf and self-mute enabled by default).</li>
+        <li>We do <strong>not</strong> maintain an external user database, sell data, or share data with third-party advertisers or analytics services.</li>
+      </ul>
+
+      <h2>3. Data Storage and Retention</h2>
+      <p>Shinonome has no persistent database for user profiles or messages. Active voice target settings entered via commands are kept only in memory while the process runs and are cleared upon restart. Operational logs are kept only as long as needed for debugging and stability.</p>
+
+      <h2>4. Third-Party Services</h2>
+      <p>Shinonome runs exclusively on Discord's API platform and may be hosted on cloud infrastructure (such as AWS EC2). Your use of Discord itself is governed by Discord's <a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.</p>
+
+      <h2>5. Data Removal Requests</h2>
+      <p>Because Shinonome does not store personal user records in a persistent database, removing the Bot from your server immediately stops all interaction processing. If you have any privacy concern or wish to request review or deletion of any operational log entry, please contact us using the details below.</p>
+
+      <h2>6. Children's Privacy</h2>
+      <p>Shinonome is intended only for users who meet Discord's minimum age requirements under Discord's Terms of Service.</p>
+
+      <h2>7. Changes to This Policy</h2>
+      <p>We may update this Privacy Policy from time to time. Any updates will be posted on this page with an updated "Last updated" date.</p>
+
+      <h2>8. Contact</h2>
+      <p>For privacy inquiries or data deletion requests, contact us via Discord (<code>nxt.irfan</code>) or open an issue on <a href="https://github.com/nxtirfan/diskot-bot/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>.</p>
+
+      <footer>
+        Also see our <a href="./terms.html">Terms of Service</a>.
+      </footer>
+    </div>
+  </main>
+</body>
+</html>
