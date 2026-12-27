@@ -111,6 +111,20 @@ class StatusCog(commands.Cog, name="Status"):
             return None
         return snap.format_nickname()
 
+    def _target_voice_humans(self) -> int:
+        target_id = self._target_channel_id()
+        for guild in self.bot.guilds:
+            if target_id is not None and guild.get_channel(target_id) is None:
+                continue
+            connected, humans, _ = self._voice_snapshot(guild)
+            if connected:
+                return humans
+            if target_id is not None:
+                ch = guild.get_channel(target_id)
+                if isinstance(ch, (discord.VoiceChannel, discord.StageChannel)):
+                    return sum(1 for m in ch.members if not m.bot)
+        return 0
+
     async def _sync_presence(self) -> None:
         uptime_s = time.monotonic() - self.started_at
         target_id = self._target_channel_id()
@@ -124,6 +138,11 @@ class StatusCog(commands.Cog, name="Status"):
             news_text = news_text.strip()
 
         if news_text:
+            is_clock = news_text.startswith("🕒 ")
+            if is_clock:
+                humans = self._target_voice_humans()
+                if humans > 0:
+                    news_text = f"{news_text} | {humans} di voice"
             presence_key = f"playing:{news_text}"
             if presence_key != self._last_presence and self.bot.ws is not None:
                 prev_key = self._last_presence
@@ -131,7 +150,6 @@ class StatusCog(commands.Cog, name="Status"):
                     activity = discord.Game(name=news_text)
                     await self.bot.change_presence(activity=activity, status=discord.Status.online)
                     self._last_presence = presence_key
-                    is_clock = news_text.startswith("🕒 ")
                     prev_is_clock = bool(prev_key and prev_key.startswith("playing:🕒 "))
                     if prev_key is None or not is_clock or not prev_is_clock:
                         logger.info("Presence diperbarui menjadi Playing: %s", news_text)
@@ -246,11 +264,12 @@ class StatusCog(commands.Cog, name="Status"):
         before: discord.VoiceState,
         after: discord.VoiceState,
     ) -> None:
-        if not self.enabled:
-            return
         if not self._should_update_guild(member.guild):
             return
         if before.channel == after.channel:
+            return
+        if not self.enabled:
+            await self._sync_presence()
             return
         is_self = self.bot.user is not None and member.id == self.bot.user.id
         # Mode weather: nickname tidak bergantung pada event voice, cukup update presence.

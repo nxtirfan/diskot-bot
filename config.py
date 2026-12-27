@@ -107,6 +107,6 @@ def load_config() -> Config:
         news_channel_id=_parse_optional_int(os.getenv("NEWS_CHANNEL_ID")),
         news_poll_seconds=_parse_int(os.getenv("NEWS_POLL_SECONDS"), default=300, minimum=120),
         news_state_path=os.getenv("NEWS_STATE_PATH", "data/news_state.json").strip() or "data/news_state.json",
-        news_headline_expiry_hours=_parse_int(os.getenv("NEWS_HEADLINE_EXPIRY_HOURS"), default=0, minimum=0),
+        news_headline_expiry_hours=_parse_int(os.getenv("NEWS_HEADLINE_EXPIRY_HOURS"), default=12, minimum=0),
         news_min_sources=_parse_int(os.getenv("NEWS_MIN_SOURCES"), default=2, minimum=2),
     )
