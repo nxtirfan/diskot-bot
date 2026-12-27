@@ -32,6 +32,15 @@ def _parse_int(value: str | None, default: int, minimum: int = 1) -> int:
     return max(minimum, parsed)
 
 
+def _parse_float(value: str | None, default: float) -> float:
+    if value is None or not value.strip():
+        return default
+    try:
+        return float(value.strip())
+    except ValueError as exc:
+        raise ValueError(f"Nilai float tidak valid di .env: {value!r}") from exc
+
+
 @dataclass(frozen=True)
 class Config:
     token: str
@@ -50,6 +59,12 @@ class Config:
     auto_nickname_interval_seconds: int
     auto_nickname_cooldown_seconds: int
     auto_nickname_all_guilds: bool
+    weather_lat: float
+    weather_lon: float
+    weather_label: str
+    weather_bmkg_adm4: str
+    weather_timezone: str
+    weather_refresh_seconds: int
 
 
 def load_config() -> Config:
@@ -71,9 +86,15 @@ def load_config() -> Config:
         enable_message_content=_parse_bool(os.getenv("ENABLE_MESSAGE_CONTENT"), default=False),
         log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO",
         auto_nickname=_parse_bool(os.getenv("AUTO_NICKNAME"), default=True),
-        auto_nickname_mode=os.getenv("AUTO_NICKNAME_MODE", "voice").strip().lower() or "voice",
+        auto_nickname_mode=os.getenv("AUTO_NICKNAME_MODE", "weather").strip().lower() or "weather",
         auto_nickname_text=os.getenv("AUTO_NICKNAME_TEXT", "").strip(),
-        auto_nickname_interval_seconds=_parse_int(os.getenv("AUTO_NICKNAME_INTERVAL_SECONDS"), default=300, minimum=120),
+        auto_nickname_interval_seconds=_parse_int(os.getenv("AUTO_NICKNAME_INTERVAL_SECONDS"), default=600, minimum=120),
         auto_nickname_cooldown_seconds=_parse_int(os.getenv("AUTO_NICKNAME_COOLDOWN_SECONDS"), default=120, minimum=60),
         auto_nickname_all_guilds=_parse_bool(os.getenv("AUTO_NICKNAME_ALL_GUILDS"), default=False),
+        weather_lat=_parse_float(os.getenv("WEATHER_LAT"), default=-6.9932),
+        weather_lon=_parse_float(os.getenv("WEATHER_LON"), default=110.4203),
+        weather_label=os.getenv("WEATHER_LABEL", "Semarang").strip() or "Semarang",
+        weather_bmkg_adm4=os.getenv("WEATHER_BMKG_ADM4", "33.74.01.1001").strip(),
+        weather_timezone=os.getenv("WEATHER_TIMEZONE", "Asia/Jakarta").strip() or "Asia/Jakarta",
+        weather_refresh_seconds=_parse_int(os.getenv("WEATHER_REFRESH_SECONDS"), default=600, minimum=300),
     )

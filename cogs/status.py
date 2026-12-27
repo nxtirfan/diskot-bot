@@ -41,13 +41,18 @@ def build_status_nick(
     human_count: int,
     uptime_seconds: float,
     custom_text: str = "",
+    weather_nick: Optional[str] = None,
 ) -> str:
     uptime = format_uptime(uptime_seconds)
+    if mode == "weather":
+        if weather_nick:
+            return clamp_nick(weather_nick)
+        return clamp_nick("Memuat cuaca...")
     if mode == "custom" and custom_text.strip():
         return clamp_nick(custom_text)
     if mode == "uptime":
         return clamp_nick(f"Up {uptime}")
-    # Default: "voice" (hanya status, tanpa nama bot)
+    # Fallback: "voice" (hanya status, tanpa nama bot)
     if not connected:
         return clamp_nick("Reconnecting...")
     if human_count > 0:
@@ -97,25 +102,32 @@ class StatusCog(commands.Cog, name="Status"):
             return True
         return guild.get_channel(target_id) is not None
 
+    def _weather_nick(self) -> Optional[str]:
+        weather_cog = self.bot.get_cog("Weather")
+        snap = getattr(weather_cog, "snapshot", None) if weather_cog is not None else None
+        if snap is None:
+            return None
+        return snap.format_nickname()
+
     async def _apply_status(self, *, force: bool = False) -> None:
         uptime_s = time.monotonic() - self.started_at
         target_id = self._target_channel_id()
 
-        # 1. Update presence (global, tidak kena rate limit nickname)
-        presence_text = f"/help | Up {format_uptime(uptime_s)}"
+        # 1. Presence menampilkan status VOICE / UPTIME (info berbeda dari nickname cuaca!)
+        presence_text = f"/cuaca | Up {format_uptime(uptime_s)}"
         for guild in self.bot.guilds:
             if target_id is not None and guild.get_channel(target_id) is not None:
                 connected, humans, ch_name = self._voice_snapshot(guild)
                 if connected:
                     if humans > 0:
-                        presence_text = f"{humans} di {ch_name} • Up {format_uptime(uptime_s)}"
+                        presence_text = f"{humans} orang di voice • Up {format_uptime(uptime_s)}"
                     else:
-                        presence_text = f"Standby • Up {format_uptime(uptime_s)}"
-                else:
-                    presence_text = "Reconnecting..."
+                        presence_text = f"Up {format_uptime(uptime_s)} • /cuaca"
+                elif uptime_s >= 20:
+                    presence_text = "Reconnecting voice..."
                 break
 
-        if presence_text != self._last_presence:
+        if presence_text != self._last_presence and self.bot.ws is not None:
             try:
                 activity = discord.Activity(type=discord.ActivityType.listening, name=presence_text)
                 await self.bot.change_presence(activity=activity, status=discord.Status.online)
@@ -148,14 +160,21 @@ class StatusCog(commands.Cog, name="Status"):
                 continue
 
             connected, humans, _ = self._voice_snapshot(guild)
-            if not connected and self.mode == "voice" and uptime_s < 20 and not force:
-                continue
+            if self.mode == "weather":
+                weather_nick = self._weather_nick()
+                if not weather_nick and not force:
+                    continue
+            else:
+                weather_nick = None
+                if not connected and self.mode == "voice" and uptime_s < 20 and not force:
+                    continue
             desired_nick = build_status_nick(
                 self.mode,
                 connected=connected,
                 human_count=humans,
                 uptime_seconds=uptime_s,
                 custom_text=self.custom_text,
+                weather_nick=weather_nick,
             )
 
             if me.nick == desired_nick:
@@ -197,6 +216,10 @@ class StatusCog(commands.Cog, name="Status"):
         if before.channel == after.channel:
             return
         is_self = self.bot.user is not None and member.id == self.bot.user.id
+        # Mode weather: nickname tidak bergantung pada event voice, cukup update presence.
+        if self.mode == "weather":
+            await self._apply_status(force=False)
+            return
         await self._apply_status(force=is_self and (time.monotonic() - self._last_update_at.get(member.guild.id, 0.0) >= 15))
 
     @tasks.loop(seconds=300)
@@ -213,7 +236,7 @@ class StatusCog(commands.Cog, name="Status"):
     async def nickstatus(
         self,
         ctx: commands.Context[DiskotBot],
-        mode: Literal["voice", "uptime", "custom", "off", "status"] = "status",
+        mode: Literal["weather", "voice", "uptime", "custom", "off", "status"] = "status",
         text: Optional[str] = None,
     ) -> None:
         guild = ctx.guild

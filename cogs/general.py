@@ -54,7 +54,8 @@ class GeneralCog(commands.Cog, name="General"):
         embed.add_field(
             name="Info",
             value="`/ping` — Cek latensi bot\n"
-                  "`/server` — Lihat informasi server ini",
+                  "`/server` — Lihat informasi server ini\n"
+                  "`/cuaca` — Cuaca live, peluang hujan, BMKG & link radar",
             inline=False,
         )
         embed.add_field(
