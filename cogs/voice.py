@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional, Union
 
 import discord
 from discord.ext import commands, tasks
@@ -163,7 +163,7 @@ class VoiceCog(commands.Cog, name="Voice"):
     async def join(
         self,
         ctx: commands.Context[DiskotBot],
-        channel: discord.VoiceChannel | discord.StageChannel | None = None,
+        channel: Optional[Union[discord.VoiceChannel, discord.StageChannel]] = None,
     ) -> None:
         target = channel
         if target is None and isinstance(ctx.author, discord.Member) and ctx.author.voice:
