@@ -13,6 +13,7 @@ INITIAL_EXTENSIONS = (
     "cogs.general",
     "cogs.moderation",
     "cogs.voice",
+    "cogs.status",
 )
 
 

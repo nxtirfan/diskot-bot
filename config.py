@@ -44,6 +44,12 @@ class Config:
     voice_lock_channel: bool
     enable_message_content: bool
     log_level: str
+    auto_nickname: bool
+    auto_nickname_mode: str
+    auto_nickname_text: str
+    auto_nickname_interval_seconds: int
+    auto_nickname_cooldown_seconds: int
+    auto_nickname_all_guilds: bool
 
 
 def load_config() -> Config:
@@ -64,4 +70,10 @@ def load_config() -> Config:
         voice_lock_channel=_parse_bool(os.getenv("VOICE_LOCK_CHANNEL"), default=True),
         enable_message_content=_parse_bool(os.getenv("ENABLE_MESSAGE_CONTENT"), default=False),
         log_level=os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO",
+        auto_nickname=_parse_bool(os.getenv("AUTO_NICKNAME"), default=True),
+        auto_nickname_mode=os.getenv("AUTO_NICKNAME_MODE", "voice").strip().lower() or "voice",
+        auto_nickname_text=os.getenv("AUTO_NICKNAME_TEXT", "").strip(),
+        auto_nickname_interval_seconds=_parse_int(os.getenv("AUTO_NICKNAME_INTERVAL_SECONDS"), default=300, minimum=120),
+        auto_nickname_cooldown_seconds=_parse_int(os.getenv("AUTO_NICKNAME_COOLDOWN_SECONDS"), default=120, minimum=60),
+        auto_nickname_all_guilds=_parse_bool(os.getenv("AUTO_NICKNAME_ALL_GUILDS"), default=False),
     )

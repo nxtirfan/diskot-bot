@@ -47,7 +47,8 @@ class GeneralCog(commands.Cog, name="General"):
             name="Voice (24/7)",
             value="`/join` — Masuk ke voice channel (kamu atau ID tertentu)\n"
                   "`/leave` — Keluar dari voice channel dan jeda auto-rejoin\n"
-                  "`/voice` — Cek status koneksi voice bot",
+                  "`/voice` — Cek status koneksi voice bot\n"
+                  "`/nickstatus` — Atur auto-nickname status bot",
             inline=False,
         )
         embed.add_field(
