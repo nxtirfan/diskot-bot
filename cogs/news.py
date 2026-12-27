@@ -16,6 +16,10 @@ import time
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None  # type: ignore[assignment]
 
 import aiohttp
 import discord
@@ -46,7 +50,37 @@ MAX_FIELD_VALUE = 1024
 MAX_ACTIVITY_LEN = 128
 
 NEWS_ACTIVITY_PREFIX = "📰 "
-NEWS_WAITING_TEXT = "📰 Menunggu berita penting"
+CLOCK_ACTIVITY_PREFIX = "🕒 "
+
+_TZ_OFFSETS: Dict[str, int] = {
+    "Asia/Jakarta": 7,
+    "Asia/Makassar": 8,
+    "Asia/Jayapura": 9,
+}
+_TZ_LABELS: Dict[str, str] = {
+    "Asia/Jakarta": "WIB",
+    "Asia/Makassar": "WITA",
+    "Asia/Jayapura": "WIT",
+}
+
+
+def format_clock_activity(tz_name: str = "Asia/Jakarta", now_ts: Optional[float] = None) -> str:
+    name = (tz_name or "").strip() or "Asia/Jakarta"
+    tz: datetime.tzinfo
+    try:
+        if ZoneInfo is None:
+            raise LookupError("zoneinfo unavailable")
+        tz = ZoneInfo(name)
+    except Exception:
+        tz = datetime.timezone(datetime.timedelta(hours=_TZ_OFFSETS.get(name, 0)))
+    base_dt = (
+        datetime.datetime.now(tz=datetime.timezone.utc)
+        if now_ts is None
+        else datetime.datetime.fromtimestamp(now_ts, tz=datetime.timezone.utc)
+    )
+    local_dt = base_dt.astimezone(tz)
+    label = _TZ_LABELS.get(name) or local_dt.tzname() or "UTC"
+    return f"{CLOCK_ACTIVITY_PREFIX}{local_dt:%H:%M} {label}"
 
 
 @dataclass(frozen=True)
@@ -1223,7 +1257,8 @@ class NewsCog(commands.Cog, name="News"):
                 compact = compact_headline_for_activity(self.last_headline)
                 if compact:
                     return NEWS_ACTIVITY_PREFIX + compact
-        return NEWS_WAITING_TEXT
+        tz_name = getattr(self.bot.config, "weather_timezone", "Asia/Jakarta")
+        return format_clock_activity(tz_name)
 
     async def _notify_status_cog(self) -> None:
         status_cog = self.bot.get_cog("Status")

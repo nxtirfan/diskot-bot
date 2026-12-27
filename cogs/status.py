@@ -76,8 +76,10 @@ class StatusCog(commands.Cog, name="Status"):
     async def cog_load(self) -> None:
         self.status_loop.change_interval(seconds=self.bot.config.auto_nickname_interval_seconds)
         self.status_loop.start()
+        self.presence_loop.start()
 
     async def cog_unload(self) -> None:
+        self.presence_loop.cancel()
         self.status_loop.cancel()
 
     def _target_channel_id(self) -> Optional[int]:
@@ -109,11 +111,11 @@ class StatusCog(commands.Cog, name="Status"):
             return None
         return snap.format_nickname()
 
-    async def _apply_status(self, *, force: bool = False) -> None:
+    async def _sync_presence(self) -> None:
         uptime_s = time.monotonic() - self.started_at
         target_id = self._target_channel_id()
 
-        # 1. Presence: prioritaskan headline berita (Playing) dari NewsCog bila tersedia
+        # Prioritaskan headline berita / jam lokal (Playing) dari NewsCog bila tersedia
         news_cog = self.bot.get_cog("News")
         news_text: Optional[str] = None
         if news_cog is not None and hasattr(news_cog, "get_activity_text"):
@@ -124,10 +126,17 @@ class StatusCog(commands.Cog, name="Status"):
         if news_text:
             presence_key = f"playing:{news_text}"
             if presence_key != self._last_presence and self.bot.ws is not None:
+                prev_key = self._last_presence
                 try:
                     activity = discord.Game(name=news_text)
                     await self.bot.change_presence(activity=activity, status=discord.Status.online)
                     self._last_presence = presence_key
+                    is_clock = news_text.startswith("🕒 ")
+                    prev_is_clock = bool(prev_key and prev_key.startswith("playing:🕒 "))
+                    if prev_key is None or not is_clock or not prev_is_clock:
+                        logger.info("Presence diperbarui menjadi Playing: %s", news_text)
+                    else:
+                        logger.debug("Presence diperbarui menjadi Playing: %s", news_text)
                 except discord.HTTPException:
                     logger.debug("Gagal update presence berita", exc_info=True)
         elif news_text is None:
@@ -146,17 +155,27 @@ class StatusCog(commands.Cog, name="Status"):
 
             presence_key = f"listening:{presence_text}"
             if presence_key != self._last_presence and self.bot.ws is not None:
+                prev_key = self._last_presence
                 try:
                     activity = discord.Activity(type=discord.ActivityType.listening, name=presence_text)
                     await self.bot.change_presence(activity=activity, status=discord.Status.online)
                     self._last_presence = presence_key
+                    if prev_key is None or not prev_key.startswith("listening:"):
+                        logger.info("Presence diperbarui menjadi Listening: %s", presence_text)
+                    else:
+                        logger.debug("Presence diperbarui menjadi Listening: %s", presence_text)
                 except discord.HTTPException:
                     logger.debug("Gagal update presence", exc_info=True)
+
+    async def _apply_status(self, *, force: bool = False) -> None:
+        # 1. Presence: prioritaskan headline berita / jam lokal (Playing) dari NewsCog bila tersedia
+        await self._sync_presence()
 
         # 2. Update nickname (hanya status tanpa nama bot, dengan cooldown aman)
         if not self.enabled:
             return
 
+        uptime_s = time.monotonic() - self.started_at
         now = time.monotonic()
         cooldown = self.bot.config.auto_nickname_cooldown_seconds
         for guild in self.bot.guilds:
@@ -239,6 +258,14 @@ class StatusCog(commands.Cog, name="Status"):
             await self._apply_status(force=False)
             return
         await self._apply_status(force=is_self and (time.monotonic() - self._last_update_at.get(member.guild.id, 0.0) >= 15))
+
+    @tasks.loop(seconds=30)
+    async def presence_loop(self) -> None:
+        await self._sync_presence()
+
+    @presence_loop.before_loop
+    async def before_presence_loop(self) -> None:
+        await self.bot.wait_until_ready()
 
     @tasks.loop(seconds=300)
     async def status_loop(self) -> None:
