@@ -14,6 +14,9 @@ env/
 dist/
 build/
 
+# Runtime data
+data/
+
 # Logs & OS
 *.log
 .DS_Store

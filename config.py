@@ -65,6 +65,12 @@ class Config:
     weather_bmkg_adm4: str
     weather_timezone: str
     weather_refresh_seconds: int
+    news_enabled: bool
+    news_channel_id: int | None
+    news_poll_seconds: int
+    news_state_path: str
+    news_headline_expiry_hours: int
+    news_min_sources: int
 
 
 def load_config() -> Config:
@@ -97,4 +103,10 @@ def load_config() -> Config:
         weather_bmkg_adm4=os.getenv("WEATHER_BMKG_ADM4", "33.74.01.1001").strip(),
         weather_timezone=os.getenv("WEATHER_TIMEZONE", "Asia/Jakarta").strip() or "Asia/Jakarta",
         weather_refresh_seconds=_parse_int(os.getenv("WEATHER_REFRESH_SECONDS"), default=600, minimum=300),
+        news_enabled=_parse_bool(os.getenv("NEWS_ENABLED"), default=True),
+        news_channel_id=_parse_optional_int(os.getenv("NEWS_CHANNEL_ID")),
+        news_poll_seconds=_parse_int(os.getenv("NEWS_POLL_SECONDS"), default=300, minimum=120),
+        news_state_path=os.getenv("NEWS_STATE_PATH", "data/news_state.json").strip() or "data/news_state.json",
+        news_headline_expiry_hours=_parse_int(os.getenv("NEWS_HEADLINE_EXPIRY_HOURS"), default=0, minimum=0),
+        news_min_sources=_parse_int(os.getenv("NEWS_MIN_SOURCES"), default=2, minimum=2),
     )

@@ -113,27 +113,45 @@ class StatusCog(commands.Cog, name="Status"):
         uptime_s = time.monotonic() - self.started_at
         target_id = self._target_channel_id()
 
-        # 1. Presence menampilkan status VOICE / UPTIME (info berbeda dari nickname cuaca!)
-        presence_text = f"/cuaca | Up {format_uptime(uptime_s)}"
-        for guild in self.bot.guilds:
-            if target_id is not None and guild.get_channel(target_id) is not None:
-                connected, humans, ch_name = self._voice_snapshot(guild)
-                if connected:
-                    if humans > 0:
-                        presence_text = f"{humans} orang di voice • Up {format_uptime(uptime_s)}"
-                    else:
-                        presence_text = f"Up {format_uptime(uptime_s)} • /cuaca"
-                elif uptime_s >= 20:
-                    presence_text = "Reconnecting voice..."
-                break
+        # 1. Presence: prioritaskan headline berita (Playing) dari NewsCog bila tersedia
+        news_cog = self.bot.get_cog("News")
+        news_text: Optional[str] = None
+        if news_cog is not None and hasattr(news_cog, "get_activity_text"):
+            news_text = news_cog.get_activity_text()
+        if news_text is not None:
+            news_text = news_text.strip()
 
-        if presence_text != self._last_presence and self.bot.ws is not None:
-            try:
-                activity = discord.Activity(type=discord.ActivityType.listening, name=presence_text)
-                await self.bot.change_presence(activity=activity, status=discord.Status.online)
-                self._last_presence = presence_text
-            except discord.HTTPException:
-                logger.debug("Gagal update presence", exc_info=True)
+        if news_text:
+            presence_key = f"playing:{news_text}"
+            if presence_key != self._last_presence and self.bot.ws is not None:
+                try:
+                    activity = discord.Game(name=news_text)
+                    await self.bot.change_presence(activity=activity, status=discord.Status.online)
+                    self._last_presence = presence_key
+                except discord.HTTPException:
+                    logger.debug("Gagal update presence berita", exc_info=True)
+        elif news_text is None:
+            presence_text = f"/cuaca | Up {format_uptime(uptime_s)}"
+            for guild in self.bot.guilds:
+                if target_id is not None and guild.get_channel(target_id) is not None:
+                    connected, humans, ch_name = self._voice_snapshot(guild)
+                    if connected:
+                        if humans > 0:
+                            presence_text = f"{humans} orang di voice • Up {format_uptime(uptime_s)}"
+                        else:
+                            presence_text = f"Up {format_uptime(uptime_s)} • /cuaca"
+                    elif uptime_s >= 20:
+                        presence_text = "Reconnecting voice..."
+                    break
+
+            presence_key = f"listening:{presence_text}"
+            if presence_key != self._last_presence and self.bot.ws is not None:
+                try:
+                    activity = discord.Activity(type=discord.ActivityType.listening, name=presence_text)
+                    await self.bot.change_presence(activity=activity, status=discord.Status.online)
+                    self._last_presence = presence_key
+                except discord.HTTPException:
+                    logger.debug("Gagal update presence", exc_info=True)
 
         # 2. Update nickname (hanya status tanpa nama bot, dengan cooldown aman)
         if not self.enabled:

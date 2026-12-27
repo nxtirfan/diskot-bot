@@ -85,14 +85,16 @@ class WeatherSnapshot:
         temp_i = round(self.temp_c)
         _, emoji = describe_wmo(self.wmo_code)
         if self.precip_mm >= 0.2:
-            nick = f"{temp_i}°C {emoji} {self.precip_mm:.1f}mm • {self.next_rain_prob}%"
+            nick = f"{temp_i}° {emoji}{self.precip_mm:.1f}mm ☔{self.next_rain_prob}%"
         else:
-            nick = f"{temp_i}°C • Hujan {self.next_rain_prob}% • Awan {self.cloud_cover}%"
+            nick = f"{temp_i}° 🌧️{self.next_rain_prob}% ☁️{self.cloud_cover}%"
         if len(nick) <= 32:
             return nick
-        # Fallback lebih ringkas jika melewati 32 karakter
-        short = f"{temp_i}°C • {self.next_rain_prob}% Hujan • {self.cloud_cover}%"
-        return short[:32]
+        # Fallback lebih ringkas jika melewati 32 karakter (tanpa pemisah •)
+        short = f"{temp_i}° {emoji}{self.next_rain_prob}% ☁️{self.cloud_cover}%"
+        if len(short) <= 32:
+            return short
+        return f"{temp_i}° {self.next_rain_prob}% {self.cloud_cover}%"[:32]
 
 
 class WeatherCog(commands.Cog, name="Weather"):
