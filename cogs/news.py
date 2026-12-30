@@ -41,8 +41,9 @@ SEEN_MAX_AGE_SECONDS = 14 * 86400
 PENDING_MAX_ITEMS = 500
 POSTED_MAX_ITEMS = 500
 POSTED_MAX_AGE_SECONDS = 14 * 86400
-MAX_POSTS_PER_POLL = 3
-MIN_IMPACT_SCORE = 6
+MAX_POSTS_PER_POLL = 2
+MIN_IMPACT_SCORE = 5
+SINGLE_SOURCE_MIN_SCORE = 8
 
 MAX_EMBED_TITLE = 256
 MAX_EMBED_DESC = 400
@@ -90,17 +91,19 @@ class FeedSource:
     category: str
 
 
-# Seluruh 9 URL RSS di bawah telah diuji live dan mengembalikan HTTP 200 XML valid.
+# Campuran berita utama nasional lintas 5 penerbit (seluruh 11 URL diuji live HTTP 200 XML valid).
 FEEDS: Tuple[FeedSource, ...] = (
+    FeedSource("ANTARA", "https://www.antaranews.com/rss/top-news.xml", "top-news"),
     FeedSource("ANTARA", "https://www.antaranews.com/rss/terkini.xml", "terkini"),
-    FeedSource("ANTARA", "https://www.antaranews.com/rss/ekonomi.xml", "ekonomi"),
+    FeedSource("CNN Indonesia", "https://www.cnnindonesia.com/nasional/rss", "nasional"),
+    FeedSource("CNN Indonesia", "https://www.cnnindonesia.com/internasional/rss", "internasional"),
+    FeedSource("CNN Indonesia", "https://www.cnnindonesia.com/teknologi/rss", "teknologi"),
+    FeedSource("CNN Indonesia", "https://www.cnnindonesia.com/ekonomi/rss", "ekonomi"),
+    FeedSource("Detik", "https://news.detik.com/berita/rss", "berita"),
+    FeedSource("Detik", "https://inet.detik.com/rss", "inet"),
     FeedSource("CNBC Indonesia", "https://www.cnbcindonesia.com/news/rss", "news"),
-    FeedSource("CNBC Indonesia", "https://www.cnbcindonesia.com/market/rss", "market"),
     FeedSource("CNBC Indonesia", "https://www.cnbcindonesia.com/tech/rss", "tech"),
-    FeedSource("Kontan", "https://investasi.kontan.co.id/rss", "investasi"),
     FeedSource("Kontan", "https://nasional.kontan.co.id/rss", "nasional"),
-    FeedSource("Kontan", "https://keuangan.kontan.co.id/rss", "keuangan"),
-    FeedSource("Kontan", "https://industri.kontan.co.id/rss", "industri"),
 )
 
 _TRACKING_PARAMS: FrozenSet[str] = frozenset(
@@ -134,12 +137,12 @@ _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 _PUBLISHER_SUFFIX_RE = re.compile(
-    r"\s*(?:[-–—|]\s*(?:ANTARA\s*News|ANTARA|CNBC\s*Indonesia|KONTAN\.CO\.ID|Kontan\.co\.id|Kontan|Kompas\.com|Detikcom|Bisnis\.com))\s*$",
+    r"\s*(?:[-–—|]\s*(?:ANTARA\s*News|ANTARA|CNN\s*Indonesia|CNBC\s*Indonesia|KONTAN\.CO\.ID|Kontan\.co\.id|Kontan|Kompas\.com|detik(?:News|Inet|Finance|Hot|Sport|com)|Detikcom|Bisnis\.com))\s*$",
     re.IGNORECASE,
 )
 _VIDEO_PREFIX_RE = re.compile(r"^\s*(?:\[?\s*VIDEO\s*\]?\s*[:\-–—]?)\s*", re.IGNORECASE)
 _DATELINE_RE = re.compile(
-    r"^\s*(?:KONTAN\.CO\.ID\s*[-–—]\s*[A-Z.\s]+(?:[-–—.]\s*)?|[A-Z][A-Za-z.\s]{1,24},\s*(?:CNBC\s*Indonesia|ANTARA)\s*[-–—]\s*|[A-Z][A-Za-z.\s]{1,24}\s*\(ANTARA\)\s*[-–—:]\s*|Foto:\s*[^\n]{1,60}\s*[-–—]\s*)",
+    r"^\s*(?:KONTAN\.CO\.ID\s*[-–—]\s*[A-Z.\s]+(?:[-–—.]\s*)?|[A-Z][A-Za-z.\s]{1,24},\s*(?:CNBC\s*Indonesia|CNN\s*Indonesia|ANTARA)\s*[-–—]\s*|[A-Z][A-Za-z.\s]{1,24}\s*(?:[-–—]\s*detik\w*|\(ANTARA\))\s*[-–—:]?\s*|Foto:\s*[^\n]{1,60}\s*[-–—]\s*)",
     re.IGNORECASE,
 )
 _BOILERPLATE_TAIL_RE = re.compile(
@@ -147,7 +150,7 @@ _BOILERPLATE_TAIL_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Pengecualian berita ringan/rutin/lokal/kecelakaan/kriminal/hiburan.
+# Pengecualian berita ringan/rutin/kriminal lokal/gosip/clickbait & jargon pasar modal sempit.
 _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
     re.compile(p, re.IGNORECASE)
     for p in (
@@ -180,11 +183,8 @@ _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
         r"\bhotel[- ]pesawat\b",
         r"\bcfd\b",
         r"\bberolahraga\b",
-        r"\bsepak\s*bola\b",
-        r"\btimnas\b",
         r"\bliga\s+\w+\b",
         r"\bbulutangkis\b",
-        r"\bbadminton\b",
         r"\bmotogp\b",
         r"\bformula\s*1\b",
         r"\bharta\s+(?:kekayaan|pengusaha)\b",
@@ -194,11 +194,15 @@ _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
         r"\brahim\s+ibu\b",
         r"\barkeolog\b",
         r"\byesus\b",
-        r"\bputri\s+kim\s+jong\s+un\b",
         r"\bciri-ciri\s+orang\b",
         r"\bperjuangan\s+berburu\b",
         r"\bekonomi\s+sepekan\b",
+        r"\bhukum\s+sepekan\b",
         r"\bkok\s+bisa\?",
+        r"\bini\s+(?:daftarnya|spesifikasinya)\b",
+        r"\bhadir\s+dengan\s+baterai\b",
+        r"\bpamer\s+sensor\s+kamera\b",
+        r"\b\d+\s+(?:mobil\s+listrik\s+terlaris|instansi\s+dengan\s+pendaftar|kesalahan|komponen|faktor|cara|tips|ucapan|kata\s+motivasi|alasan)\b",
         r"\braja\s+jalanan\b",
         r"\bbukan\s+jaecoo\b",
         r"\bpenjualan\s+toyota\b",
@@ -206,15 +210,10 @@ _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
         r"\bborong\s+\d+\s+saham\b",
         r"\b(?:cara|kiat|tips|panduan)\s+(?:daftar|cek|melaporkan|pindah|mengatasi|menjaga|hemat|berkendara|menghadapi|merawat|memilih)\b",
         r"\bcek\s+sertifikat\s+tanah\b",
-        r"\b\d+\s+(?:kesalahan|komponen|faktor|cara|tips|ucapan|kata\s+motivasi)\b",
-        r"\bapakah\s+(?:mobil|baterai)\s+listrik\b",
-        r"\bboleh\s+diisi\s+hingga\s+100\b",
-        r"\bbaterai\s+mobil\s+listrik\s+harus\s+di\s+bawah\b",
         r"\broadtrip\b",
         r"\bsaldo\s+minimum\b",
         r"\bkapan\s+bank\s+buka\b",
         r"\bjadwal\s+(?:buka|libur\s+bursa|lengkap\s+rapat|mrt|krl)\b",
-        r"\btarif\s+tol\b",
         r"\bdiskon\s+(?:hingga|\d+%|gila|jimny|xl-?7)\b",
         r"\bobral\s+diskon\b",
         r"\bfull\s+day\s+sale\b",
@@ -229,24 +228,9 @@ _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
         r"\bgerai\b",
         r"\bdiler\b",
         r"\bdaftar\s+(?:lengkap\s+)?um[kp]\b",
-        r"\bum[kp]\s+[a-z\s]+\s+20\d\d\s+tembus\b",
-        r"\bkapal\s+kandas\b",
-        r"\bkmp\s+\w+\s+(?:i|1|ii|2)?\s*kandas\b",
-        r"\bkecelakaan\b",
-        r"\btabrakan\b",
-        r"\btewas\b",
-        r"\bkorban\s+jiwa\b",
-        r"\bkebakaran\b",
-        r"\bterbakar\b",
-        r"\blongsor\b",
-        r"\bbanjir\b",
-        r"\bgempa\b",
-        r"\btsunami\b",
-        r"\bmegathrust\b",
-        r"\berupsi\b",
-        r"\bgunung\s+meletus\b",
         r"\b(?:prakiraan|prediksi)\s+cuaca\b",
         r"\bhujan\s+(?:ringan|sedang|lebat|deras)\b",
+        r"\banomali\s+iklim\s+geser\b",
         r"\barus\s+(?:balik|mudik)\b",
         r"\bone\s+way\b",
         r"\bcontraflow\b",
@@ -257,88 +241,61 @@ _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
         r"\bvia\s+tol\s+mbz\b",
         r"\bserambi\s+mypertamina\b",
         r"\bperiksa\s+keandalan\s+fasilitas\b",
-        r"\bjaga\s+listrik\b.*\bnataru\b",
-        r"\bdukungan\s+pasokan\s+energi\s+untuk\s+mobilitas\b",
-        r"\bpenumpang\s+whoosh\b",
-        r"\bpelni\s+\w+\s+catat\s+kenaikan\b",
-        r"\b(?:polda|polres|polisi)\b",
-        r"\bpenipuan\s+tiket\b",
-        r"\bcalo\s+cium\b",
-        r"\bremisi\s+natal\b",
-        r"\bhukum\s+sepekan\b",
-        r"\bpembunuhan\b",
-        r"\bperampokan\b",
-        r"\bpencurian\b",
-        r"\bnarkoba\b",
-        r"\bpenganiayaan\b",
-        r"\bpelecehan\b",
-        r"\bkdrt\b",
-        r"\blaporan\s+dugaan\s+penipuan\b",
-        r"\bpesan\s+gus\s+ipul\b",
-        r"\bdemonstrasi\s+antipemerintah\s+israel\b",
-        r"\bbangladesh\s+siaga\b",
-        r"\bkorean\s+air\s+bayar\b",
-        r"\bpenyelenggara\s+digital\s+waspadai\s+serangan\s+siber\s+saat\s+nataru\b",
-        r"\bpangkas\s+limit\s+transaksi\s+selama\s+nataru\b",
-        r"\bbatasi\s+transaksi\s+di\s+libur\s+nataru\b",
-        r"\b(?:rekomendasi\s+saham|intip\s+rekomendasi|saham\s+pilihan|cermati\s+saham|cermati\s+emiten)\b",
-        r"\bper\s+terendah\b",
-        r"\btop\s+(?:gainers|losers)\b",
-        r"\bharga\s+emas\s+(?:antam|pegadaian)\b",
-        r"\bwindow\s+dressing\b",
-        r"\bcek\s+proyeksinya\b",
-        r"\bproyeksi\s+bitcoin\b",
-        r"\bihsg\s+(?:melemah|menguat)\s+0[.,]\d+%.*pekan\b",
-        r"\b(?:ihsg|rupiah)\s+(?:dibuka|ditutup|sesi\s+[12]|bergerak\s+(?:terbatas|stagnan))\b",
+        r"\b(?:polres|pencurian|perampokan|kdrt|penganiayaan|pelecehan|narkoba|penipuan\s+tiket|calo|remisi\s+natal|pembunuhan\s+di\s+rumah|sebelum\s+tewas\s+di\s+rumah)\b",
+        r"\b(?:private\s+placement|rights\s+issue|buyback|dividen|yield\s+sbn|lelang\s+sun|sukuk|laporan\s+keuangan|margin\s+sawit|risiko\s+korporasi|rekomendasi\s+saham|intip\s+rekomendasi|saham\s+pilihan|cermati\s+saham|cermati\s+emiten|top\s+gainers|top\s+losers|window\s+dressing|cek\s+proyeksinya|proyeksi\s+bitcoin|harga\s+emas|per\s+terendah|miras)\b",
+        r"\b(?:ihsg|rupiah)\s+(?:dibuka|ditutup|sesi\s+[12]|bergerak\s+(?:terbatas|stagnan)|melemah\s+0[.,]\d+|menguat\s+0[.,]\d+)\b",
         r"\bstagnan\s+di\s+rp\b",
         r"\bbagi\s+kado\b",
+        r"\bsurvei\s+lsi:.*pemkot\b",
+        r"\bserangan\s+siber\s+saat\s+nataru\b",
+        r"\bpangkas\s+limit\s+transaksi\s+selama\s+nataru\b",
+        r"\bbatasi\s+transaksi\s+di\s+libur\s+nataru\b",
+        r"\b(?:impor\s+migas|defisit\s+us\$|sentimen\s+suku\s+bunga|free\s+float|private\s+equity|perbankan\s+syariah|penjualan\s+motor)\b",
     )
 )
 
-# Kata darurat/ekstrem yang dapat menimpa pengecualian rutin (terutama pasar/makro).
+# Kata darurat/ekstrem yang dapat menimpa pengecualian rutin (pasar/makro).
 _SEVERE_OVERRIDE_RE = re.compile(
     r"\b(?:anjlok|terjun\s+bebas|trading\s+halt|suspensi|krisis|resesi|devaluasi|gagal\s+bayar|default|bank\s+run|kolaps|standalone\s+market|turun\s+kasta|rekor\s+(?:tertinggi|terendah|baru)|menembus\s+rekor|crash|darurat\s+ekonomi|mundur\s+serentak)\b",
     re.IGNORECASE,
 )
 
-# Skor topik "masa depan Indonesia" (label, weight, regex) — tanpa double-counting sinonim.
+# Skor topik "Berita Utama Nasional" — seimbang antara kebijakan publik, politik/hukum besar,
+# bencana besar nasional, isu global ramai, teknologi populer, olahraga besar, dan guncangan ekonomi rakyat.
 _TIER1_TOPICS: Tuple[Tuple[str, int, re.Pattern[str]], ...] = (
-    ("msci_index", 6, re.compile(r"\b(?:msci|ftse|s&p|moody'?s|fitch|standalone\s+market|emerging\s+market|frontier\s+market)\b", re.IGNORECASE)),
-    ("market_shock", 5, re.compile(r"\b(?:trading\s+halt|suspensi|capital\s+flight|dana\s+asing|outflow|inflow|turun\s+kasta)\b", re.IGNORECASE)),
-    ("central_bank", 5, re.compile(r"\b(?:bank\s+indonesia|bi[- ]?rate|the\s+fed|fomc|suku\s+bunga|kebijakan\s+moneter|dewan\s+gubernur\s+bi)\b", re.IGNORECASE)),
-    ("sovereign_debt", 4, re.compile(r"\b(?:sbn|sun|surat\s+berharga\s+negara|utang\s+negara|rasio\s+utang|peringkat\s+kredit|rating\s+indonesia|ketergantungan\s+fiskal)\b", re.IGNORECASE)),
-    ("apbn_fiscal", 4, re.compile(r"\b(?:apbn|defisit|fiskal|tax\s+amnesty|pajak|ppn|pph|cukai|subsidi\s+bbm|bbm\s+subsidi|harga\s+bbm|subsidi\s+energi)\b", re.IGNORECASE)),
-    ("macro", 4, re.compile(r"\b(?:inflasi|deflasi|pdb|gdp|pertumbuhan\s+ekonomi|stimulus\s+ekonomi|daya\s+beli|kelas\s+menengah|ekonomi\s+nasional|perekonomian|resesi|stagflasi|deindustrialisasi)\b", re.IGNORECASE)),
-    ("fx_trade", 4, re.compile(r"\b(?:rupiah|kurs|valas|dolar\s+as|cadangan\s+devisa|neraca\s+dagang|neraca\s+pembayaran|ekspor|impor|bea\s+masuk|tarif\s+impor|tarif\s+dagang|perang\s+dagang|gencatan\s+dagang|dhe)\b", re.IGNORECASE)),
-    ("danantara_bumn", 5, re.compile(r"\b(?:danantara|bumn|privatisasi|swasta\s+asing|fdi|investasi\s+asing|investasi\s+indonesia|target(?:kan)?\s+investasi|realisasi\s+investasi)\b", re.IGNORECASE)),
-    ("market_reg", 4, re.compile(r"\b(?:bei|ojk|lps|ihsg|pasar\s+modal|bursa\s+saham|bursa\s+ri|ipo|emiten|free\s+float|obligasi|kredit\s+konsumer)\b", re.IGNORECASE)),
-    ("corporate_big", 3, re.compile(r"\b(?:merger|akuisisi|restrukturisasi|pailit|bangkrut|tutup\s+jelang)\b", re.IGNORECASE)),
+    ("major_disaster", 6, re.compile(r"\b(?:tsunami|megathrust|erupsi|gunung\s+meletus|banjir\s+bandang|banjir\s+besar|tanggap\s+darurat|tutup\s+bandara|evakuasi\s+warga|wabah|pandemi|klb|virus\s+baru|gempa\s+(?:bumi\s+)?(?:m\s?[5-9]|magnitudo\s?[5-9]|besar|dahsyat|rusak|merusak|korban|tsunami))\b", re.IGNORECASE)),
+    ("public_policy", 5, re.compile(r"\b(?:subsidi\s+bbm|bbm\s+subsidi|harga\s+bbm|tarif\s+listrik|tarif\s+tol|tarif\s+(?:krl|mrt|lrt)|ppn|pajak\s+baru|bansos|bsu|ump\s+20\d\d|gaji\s+pns|thr|bpjs|iuran\s+jkn|libur\s+nasional|cuti\s+bersama|kurikulum|snbt|utbk|kuota\s+haji|makan\s+bergizi|harga\s+beras|sembako|beras\s+sphp|kelangkaan)\b", re.IGNORECASE)),
+    ("national_politics_law", 5, re.compile(r"\b(?:putusan\s+mk|mahkamah\s+konstitusi|reshuffle|sidang\s+kabinet|rapat\s+kabinet|undang-undang|ruu|perpres|pemilu|pilkada|kpu|kpk|ott\b|kejagung|tersangka\s+korupsi|korupsi|goreng\s+saham|vonis|impeachment|makzul|demonstrasi\s+besar|kerusuhan|teroris|ledakan\s+besar|buronan)\b", re.IGNORECASE)),
+    ("global_major", 5, re.compile(r"\b(?:siaga\s+1|evakuasi\s+wni|kbri|serangan\s+(?:as|amerika|israel|iran|rusia|ukraina|china|tiongkok|kuba)|perang\s+(?:dunia|dagang|terbuka|iran|israel|rusia|ukraina)|gencatan\s+senjata|invasi|rudal|nuklir|embargo|selat\s+hormuz|laut\s+china\s+selatan|trump|putin|xi\s+jinping|netanyahu|nato|krisis\s+energi|krisis\s+pangan|resesi\s+global)\b", re.IGNORECASE)),
+    ("tech_outage_big", 5, re.compile(r"\b(?:(?:whatsapp|instagram|youtube|tiktok|google|facebook|twitter|openai|chatgpt|apple|iphone|android|microsoft|cloudflare|psn|qris|bca|bri|bni|mandiri|komdigi|bpjs)\s+(?:down|tumbang|error|gangguan|bocor|diblokir|blokir|retas|diretas)|kebocoran\s+data|bocor\s+data|serangan\s+siber|ransomware|diblokir\s+komdigi|komdigi\s+blokir|gpu|nvidia|semikonduktor|ekspor\s+chip|pusat\s+data|data\s+center|kecerdasan\s+buatan|artificial\s+intelligence|starlink|satelit)\b|(?<!blue\s)\bchip\b", re.IGNORECASE)),
+    ("economy_public_shock", 5, re.compile(r"\b(?:resesi|krisis\s+ekonomi|phk\s+massal|gagal\s+bayar|bank\s+run|trading\s+halt|suspensi|msci|danantara|ikn|hilirisasi|inflasi\s+(?:melonjak|rekor|tinggi)|ihsg\s+(?:anjlok|terjun|rekor|crash)|rupiah\s+(?:jebol|tembus|rekor|anjlok|terpuruk))\b", re.IGNORECASE)),
+    ("major_sports", 5, re.compile(r"\b(?:timnas\s+(?:indonesia|garuda).*(?:lolos|juara|final|menang|kalah|tersingkir|dipecat|pelatih\s+baru|piala\s+dunia|piala\s+asia|piala\s+aff)|piala\s+dunia\s+20\d\d|olimpiade)\b", re.IGNORECASE)),
 )
 
-# Perbaiki case-sensitivity agar akronim \bBI\b tidak cocok dengan 'bi' huruf kecil.
+# Perbaiki case-sensitivity agar akronim pendek tidak cocok dengan kata biasa huruf kecil.
 _BI_CASE_SENSITIVE_RE = re.compile(r"\bBI\b")
-_CENTRAL_BANK_CI_RE = re.compile(r"\b(?:bank\s+indonesia|bi[- ]?rate|the\s+fed|fomc|suku\s+bunga|kebijakan\s+moneter|dewan\s+gubernur\s+bi)\b", re.IGNORECASE)
+_CENTRAL_BANK_CI_RE = re.compile(r"\b(?:bank\s+indonesia|bi[- ]?rate|the\s+fed|fomc|suku\s+bunga\s+acuan)\b", re.IGNORECASE)
 
 _TIER2_TOPICS: Tuple[Tuple[str, int, re.Pattern[str]], ...] = (
-    ("national_policy", 4, re.compile(r"(?:\b(?:putusan\s+mk|mahkamah\s+konstitusi|undang-undang|ruu|perpres|inpres|deregulasi|reformasi|rencana\s+kerja\s+pemerintah|akademisi\s+ekonomi|sidang\s+kabinet|rapat\s+kabinet|rapat\s+terbatas|kebijakan\s+nasional|kebijakan\s+pajak)\b)", re.IGNORECASE)),
-    ("strategic_proj", 4, re.compile(r"\b(?:ikn|psn|proyek\s+strategis|hilirisasi|smelter|nikel|bauksit|tembaga|timah|mineral\s+kritis|rare\s+earth|tanah\s+jarang|batu\s+bara|migas|kilang|tanggul\s+laut|kereta\s+cepat|ruptl|infrastruktur\s+(?:energi|listrik|strategis)|transmisi\s+listrik|elektrifikasi|ketahanan\s+pangan|swasembada|impor\s+pangan)\b", re.IGNORECASE)),
-    ("energy_trans", 4, re.compile(r"\b(?:transisi\s+energi|energi\s+bersih|energi\s+baru|ebt|plts|plta|pltp|pltn|panas\s+bumi|panel\s+surya|geothermal|hidrogen|b40|b50|biodiesel|bioetanol|kendaraan\s+listrik|mobil\s+listrik|baterai\s+solid-state|emisi\s+karbon|net\s+zero|dekarbonisasi|avtur\s+campur)\b", re.IGNORECASE)),
-    ("tech_digital", 4, re.compile(r"\b(?:data\s+center|pusat\s+data|semikonduktor|ekspor\s+chip|kecerdasan\s+buatan|artificial\s+intelligence|komputasi\s+awan|kedaulatan\s+data|ekonomi\s+digital|digitalisasi\s+industri|serangan\s+siber|keamanan\s+siber|siaga\s+siber|satelit|5g|broadband|kabel\s+laut)\b|(?<!blue\s)\bchip\b", re.IGNORECASE)),
-    ("geopolitics", 3, re.compile(r"\b(?:geopolitik|sanksi\s+(?:ekonomi|as|amerika|eu|eropa|barat|dagang|impor|ekspor|pbb|iran|rusia|china|tiongkok)|embargo|selat\s+hormuz|laut\s+china\s+selatan|amerika\s+serikat|trump|china|tiongkok|uni\s+eropa|brics|oecd|asean|imf|bank\s+dunia|world\s+bank|wto|minyak\s+dunia|harga\s+minyak|krisis\s+energi|krisis\s+pangan|resesi\s+global|gubernur\s+bank\s+sentral)\b", re.IGNORECASE)),
-    ("labor_social_macro", 3, re.compile(r"\b(?:bsu|bansos\s+strategis|phk|bpjs\s+kesehatan|iuran\s+(?:jkn|bpjs)|dana\s+pensiun|umkm|25\s+juta\s+rekening|program\s+penjaminan\s+polis)\b", re.IGNORECASE)),
+    ("central_bank", 3, _CENTRAL_BANK_CI_RE),
+    ("national_policy", 3, re.compile(r"\b(?:deregulasi|reformasi|kebijakan\s+nasional|kebijakan\s+publik|strategis\s+nasional|psn|program\s+pemerintah|swasembada|impor\s+pangan|impor\s+beras)\b", re.IGNORECASE)),
+    ("strategic_proj", 3, re.compile(r"\b(?:smelter|nikel|bauksit|tembaga|mineral\s+kritis|rare\s+earth|tanggul\s+laut|kereta\s+cepat|whoosh|transmisi\s+listrik|b40|b50|biodiesel|mobil\s+listrik|pltn|plts|plta|net\s+zero)\b", re.IGNORECASE)),
+    ("tech_digital", 2, re.compile(r"\b(?:keamanan\s+siber|siaga\s+siber|kedaulatan\s+data|ekonomi\s+digital|5g|broadband|kabel\s+laut|openai|chatgpt|gemini|claude|spacex)\b", re.IGNORECASE)),
+    ("geopolitics", 2, re.compile(r"\b(?:geopolitik|amerika\s+serikat|china|tiongkok|uni\s+eropa|brics|asean|pbb|imf|bank\s+dunia|tarif\s+impor|tarif\s+dagang|kuba|venezuela|iran|israel|rusia|ukraina|gaza|taiwan|korea\s+utara)\b", re.IGNORECASE)),
+    ("labor_social_macro", 3, re.compile(r"\b(?:phk|dana\s+pensiun|subsidi\s+energi|harga\s+minyak|apbn|pajak|cukai|ekspor|impor|investasi\s+asing|fdi|bumn|ojk|bei)\b", re.IGNORECASE)),
 )
 
-_NATIONAL_SHORT_CS_RE = re.compile(r"\b(?:UU|PP|MK|DPR|MPR)\b")
+_NATIONAL_SHORT_CS_RE = re.compile(r"\b(?:UU|PP|MK|DPR|MPR|KPK|KPU|OJK|BEI)\b")
 _AI_CS_RE = re.compile(r"\bAI\b")
-_ENERGY_SHORT_CS_RE = re.compile(r"\b(?:EV|EBT|LNG|LPG)\b")
-_POLICY_LEADER_RE = re.compile(r"\b(?:prabowo|presiden|wapres|menkeu|menko|airlangga|sri\s+mulyani|bahlil)\b", re.IGNORECASE)
+_ENERGY_SHORT_CS_RE = re.compile(r"\b(?:EV|EBT|LNG|LPG|BBM|THR|UMP|PPN|PNS|ASN)\b")
+_POLICY_LEADER_RE = re.compile(r"\b(?:prabowo|presiden|wapres|menkeu|menko|airlangga|gibran|kapolri|jaksa\s+agung|bahlil|zulhas)\b", re.IGNORECASE)
 _RATE_ACTION_RE = re.compile(r"\b(?:tahan|pertahankan|ditahan|pangkas|memangkas|dipangkas|turunkan|menurunkan|naikkan|menaikkan|kerek|mengerek|putuskan|memutuskan|tetapkan|menetapkan)\b", re.IGNORECASE)
 _DANANTARA_RE = re.compile(r"\bdanantara\b", re.IGNORECASE)
 _HILIRISASI_RE = re.compile(r"\bhilirisasi\b", re.IGNORECASE)
 _FX_BREAKOUT_RE = re.compile(r"\b(?:tembus|jebol|rekor|terpuruk|melemah\s+tajam|menguat\s+tajam|sentuh\s+rp)\b", re.IGNORECASE)
 
 _SEVERITY_BONUS_RE = re.compile(
-    r"\b(?:anjlok|terjun|rekor|krisis|resesi|geger|darurat|terancam|disetop|dihentikan|dicabut|dibatasi|pangkas\s+produksi|dipangkas|mundur\s+serentak|ditahan|kolaps|gagal\s+bayar|phk|melejit|melesat|tertekan|terhempas|standalone|turun\s+kasta)\b",
+    r"\b(?:anjlok|terjun|rekor|krisis|resesi|geger|darurat|siaga\s+1|tewas|korban|terancam|disetop|dihentikan|dicabut|dibatasi|pangkas|dipangkas|mundur\s+serentak|kolaps|gagal\s+bayar|phk|melejit|melesat|tertekan|bocor|diblokir|retas|buronan|resmi\s+berlaku|naik\s+harga|turun\s+harga)\b",
     re.IGNORECASE,
 )
 _HUGE_SCALE_RE = re.compile(
@@ -776,17 +733,17 @@ def score_article(title: str, snippet: str) -> Tuple[int, Tuple[str, ...]]:
             score += weight
             topics.append(label)
 
-    # Konteks kecil dari snippet RSS (maks +2), membantu judul singkat seperti RUPTL/Prabowo.
+    # Konteks kecil dari snippet RSS (maks +2).
     snippet_hits = 0
     if snippet:
-        for label, _weight, pattern in _TIER1_TOPICS[:9] + _TIER2_TOPICS[:3]:
+        for label, _weight, pattern in _TIER1_TOPICS + _TIER2_TOPICS[:3]:
             if label in topics:
                 continue
             if label == "central_bank":
                 hit = bool(_CENTRAL_BANK_CI_RE.search(snippet) or _BI_CASE_SENSITIVE_RE.search(snippet))
             elif label == "national_policy":
                 hit = bool(pattern.search(snippet) or _NATIONAL_SHORT_CS_RE.search(snippet))
-            elif label == "energy_trans":
+            elif label == "public_policy":
                 hit = bool(pattern.search(snippet) or _ENERGY_SHORT_CS_RE.search(snippet))
             else:
                 hit = bool(pattern.search(snippet))
@@ -810,12 +767,12 @@ def score_article(title: str, snippet: str) -> Tuple[int, Tuple[str, ...]]:
             score += 2
         if "central_bank" in topics and _RATE_ACTION_RE.search(title_no_vid):
             score += 2
-        if "danantara_bumn" in topics and _DANANTARA_RE.search(title_no_vid):
+        if "economy_public_shock" in topics and _DANANTARA_RE.search(title_no_vid):
             score += 1
-        if "strategic_proj" in topics and _HILIRISASI_RE.search(title_no_vid):
+        if "economy_public_shock" in topics and _HILIRISASI_RE.search(title_no_vid):
             score += 2
-        if "fx_trade" in topics and _FX_BREAKOUT_RE.search(title_no_vid):
-            score += 2
+        if "economy_public_shock" in topics and _FX_BREAKOUT_RE.search(title_no_vid):
+            score += 1
 
     if _FLUFF_PENALTY_RE.search(title_no_vid):
         score -= 2
@@ -998,10 +955,16 @@ def build_news_embed(
             used += add_len
         sources_value = "\n".join(trimmed)
 
-    embed.add_field(name="Sumber Konfirmasi", value=sources_value or "-", inline=False)
+    if len(seen_pub) >= 2:
+        field_name = "Sumber Konfirmasi"
+        footer_text = f"Dikonfirmasi {len(seen_pub)} sumber | Feed RSS"
+    else:
+        field_name = "Sumber"
+        footer_text = f"{len(seen_pub)} sumber | Feed RSS"
+    embed.add_field(name=field_name, value=sources_value or "-", inline=False)
     unix_ts = int(published_ts)
     embed.add_field(name="Waktu Terbit", value=f"<t:{unix_ts}:f> (<t:{unix_ts}:R>)", inline=False)
-    embed.set_footer(text=f"Dikonfirmasi {len(seen_pub)} sumber | Feed RSS")
+    embed.set_footer(text=footer_text)
     return embed
 
 
@@ -1022,7 +985,7 @@ def _select_best_per_publisher(items: Sequence[NewsItem]) -> List[NewsItem]:
 def cluster_candidates(
     candidates: Sequence[NewsItem],
     *,
-    min_sources: int = 2,
+    min_sources: int = 1,
     window_seconds: float = MATCH_WINDOW_SECONDS,
 ) -> List[EventCluster]:
     ordered = sorted(
@@ -1031,7 +994,7 @@ def cluster_candidates(
     )
     used_keys: Set[str] = set()
     clusters: List[EventCluster] = []
-    required = max(2, int(min_sources))
+    required = max(1, int(min_sources))
 
     for anchor in ordered:
         if anchor.key in used_keys:
@@ -1047,6 +1010,10 @@ def cluster_candidates(
         by_pub = _select_best_per_publisher(group)
         if len(by_pub) < required:
             continue
+        max_member_score = max(i.score for i in by_pub)
+        # Mode 1 sumber cepat: berita tunggal wajib lolos ambang lebih ketat agar tidak spam.
+        if len(by_pub) == 1 and max_member_score < SINGLE_SOURCE_MIN_SCORE:
+            continue
 
         for member in group:
             used_keys.add(member.key)
@@ -1056,7 +1023,8 @@ def cluster_candidates(
             key=lambda i: (not i.is_video, i.score, len(i.snippet), i.published_ts),
         )
         newest_ts = max(i.published_ts for i in by_pub)
-        top_score = max(i.score for i in by_pub) + max(0, len(by_pub) - required)
+        confirm_bonus = max(0, len(by_pub) - 1)
+        top_score = max_member_score + confirm_bonus
         clusters.append(
             EventCluster(
                 event_key=make_event_key(anchor),
@@ -1473,7 +1441,7 @@ class NewsCog(commands.Cog, name="News"):
         # Klasterkan kandidat post-baseline yang belum diposting.
         clusters = cluster_candidates(
             list(self.pending_items.values()),
-            min_sources=max(2, int(self.bot.config.news_min_sources)),
+            min_sources=max(1, int(self.bot.config.news_min_sources)),
             window_seconds=MATCH_WINDOW_SECONDS,
         )
 
