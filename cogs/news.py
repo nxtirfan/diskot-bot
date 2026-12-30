@@ -134,6 +134,9 @@ _DANGEROUS_XML_RE = re.compile(r"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 _SCRIPT_STYLE_RE = re.compile(r"<(?:script|style)\b[^>]*>.*?</(?:script|style)>", re.IGNORECASE | re.DOTALL)
 _BLOCK_BREAK_RE = re.compile(r"(?:<br\s*/?>|</p>|</div>|</li>)", re.IGNORECASE)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+_DESC_IMG_RE = re.compile(r"<img\b[^>]*\bsrc=[\"']([^\"']+)[\"']", re.IGNORECASE)
+_IMAGE_EXT_RE = re.compile(r"\.(?:jpe?g|png|webp|gif)(?:$|\?)", re.IGNORECASE)
+_DETIK_CDN_HOSTS: FrozenSet[str] = frozenset({"akcdn.detik.net.id", "awsimages.detik.net.id"})
 _WHITESPACE_RE = re.compile(r"\s+")
 
 _PUBLISHER_SUFFIX_RE = re.compile(
@@ -491,6 +494,7 @@ class NewsItem:
     tokens: FrozenSet[str]
     distinctive_tokens: FrozenSet[str]
     is_video: bool
+    image_url: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -506,6 +510,7 @@ class NewsItem:
             "matched_topics": list(self.matched_topics),
             "tokens": sorted(self.tokens),
             "is_video": self.is_video,
+            "image_url": self.image_url,
         }
 
     @classmethod
@@ -530,6 +535,8 @@ class NewsItem:
             is_video = bool(data.get("is_video", False))
             if not key or not publisher or not title or not _is_valid_http_url(url):
                 return None
+            raw_img = data.get("image_url")
+            image_url = _normalize_image_url(str(raw_img)) if raw_img else None
             return cls(
                 key=key,
                 publisher=publisher,
@@ -544,6 +551,7 @@ class NewsItem:
                 tokens=tokens,
                 distinctive_tokens=distinctive,
                 is_video=is_video,
+                image_url=image_url,
             )
         except Exception:
             return None
@@ -830,6 +838,50 @@ def _escape_md_url(url: str) -> str:
     return url.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
 
 
+def _normalize_image_url(raw_url: str) -> Optional[str]:
+    url = html.unescape((raw_url or "").strip())
+    if not _is_valid_http_url(url):
+        return None
+    parts = urlsplit(url)
+    host = parts.netloc.lower()
+    if host in _DETIK_CDN_HOSTS and parts.query:
+        q = parse_qsl(parts.query, keep_blank_values=False)
+        upgraded: List[Tuple[str, str]] = []
+        changed = False
+        for k, v in q:
+            if k.lower() == "w" and v.isdigit() and int(v) < 720:
+                upgraded.append((k, "900"))
+                changed = True
+            else:
+                upgraded.append((k, v))
+        if changed:
+            return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path, urlencode(upgraded), ""))
+    return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path, parts.query, ""))
+
+
+def _extract_image_url(item: ET.Element, raw_desc: str) -> Optional[str]:
+    candidates: List[str] = []
+    # Prioritaskan media:content & enclosure yang eksplisit bertipe gambar.
+    for child in item:
+        local = child.tag.rsplit("}", 1)[-1].lower()
+        if local in ("content", "enclosure", "thumbnail"):
+            url = (child.attrib.get("url") or "").strip()
+            media_type = (child.attrib.get("type") or "").lower()
+            medium = (child.attrib.get("medium") or "").lower()
+            if url and (medium == "image" or media_type.startswith("image/") or local == "thumbnail" or _IMAGE_EXT_RE.search(url)):
+                candidates.append(url)
+    if raw_desc:
+        unescaped = html.unescape(raw_desc)
+        m = _DESC_IMG_RE.search(unescaped)
+        if m:
+            candidates.append(m.group(1).strip())
+    for raw_url in candidates:
+        norm = _normalize_image_url(raw_url)
+        if norm:
+            return norm
+    return None
+
+
 def _xml_child_text(item: ET.Element, tag_names: Sequence[str]) -> str:
     for child in item:
         local = child.tag.rsplit("}", 1)[-1].lower()
@@ -881,6 +933,7 @@ def parse_rss_xml(
             norm_key = hashlib.sha1(f"{source.publisher}|{title.lower()}".encode("utf-8")).hexdigest()
 
         snippet = truncate_words(strip_html_to_text(raw_desc), MAX_EMBED_DESC)
+        image_url = _extract_image_url(elem, raw_desc)
         published_ts, has_pub_date = parse_pub_date(raw_pub, ts_now)
         score, topics = score_article(title, snippet)
         tokens = extract_tokens(title)
@@ -901,6 +954,7 @@ def parse_rss_xml(
                 tokens=tokens,
                 distinctive_tokens=distinctive,
                 is_video=is_video,
+                image_url=image_url,
             )
         )
 
@@ -915,6 +969,7 @@ def build_news_embed(
     sources: Sequence[Tuple[str, str]],
     published_ts: float,
     score: int,
+    image_url: Optional[str] = None,
 ) -> discord.Embed:
     safe_title = truncate_words(title, MAX_EMBED_TITLE)
     safe_desc = truncate_words(snippet, MAX_EMBED_DESC) if snippet else ""
@@ -935,12 +990,17 @@ def build_news_embed(
         color=color,
     )
 
+    if image_url and _is_valid_http_url(image_url):
+        embed.set_image(url=image_url)
+
+    ordered_pubs: List[str] = []
     lines: List[str] = []
     seen_pub: Set[str] = set()
     for pub, src_url in sources:
         if pub in seen_pub or not _is_valid_http_url(src_url):
             continue
         seen_pub.add(pub)
+        ordered_pubs.append(pub)
         lines.append(f"[{_escape_md_label(pub)}]({_escape_md_url(src_url)})")
 
     sources_value = "\n".join(lines)
@@ -955,16 +1015,17 @@ def build_news_embed(
             used += add_len
         sources_value = "\n".join(trimmed)
 
+    pub_names = ", ".join(ordered_pubs)
     if len(seen_pub) >= 2:
         field_name = "Sumber Konfirmasi"
-        footer_text = f"Dikonfirmasi {len(seen_pub)} sumber | Feed RSS"
+        footer_text = f"Dikonfirmasi {len(seen_pub)} sumber: {pub_names}"
     else:
         field_name = "Sumber"
-        footer_text = f"{len(seen_pub)} sumber | Feed RSS"
+        footer_text = f"Sumber: {pub_names}" if pub_names else "Sumber tidak diketahui"
     embed.add_field(name=field_name, value=sources_value or "-", inline=False)
     unix_ts = int(published_ts)
     embed.add_field(name="Waktu Terbit", value=f"<t:{unix_ts}:f> (<t:{unix_ts}:R>)", inline=False)
-    embed.set_footer(text=footer_text)
+    embed.set_footer(text=truncate_words(footer_text, 2048))
     return embed
 
 
@@ -1122,6 +1183,7 @@ class NewsCog(commands.Cog, name="News"):
                         tokens=item.tokens,
                         distinctive_tokens=item.distinctive_tokens,
                         is_video=item.is_video,
+                        image_url=item.image_url,
                     )
 
         posted_raw = raw.get("posted_events", [])
@@ -1372,6 +1434,7 @@ class NewsCog(commands.Cog, name="News"):
             primary_pub = str(ev.get("primary_publisher") or next_publishers[0])
             primary_url = str(urls_map.get(primary_pub) or next(iter(urls_map.values()), new_item.url))
             sources = [(p, str(urls_map[p])) for p in next_publishers if p in urls_map]
+            img_url = ev.get("image_url") or new_item.image_url
             updated_embed = build_news_embed(
                 title=str(ev.get("title", new_item.title)),
                 url=primary_url,
@@ -1379,10 +1442,13 @@ class NewsCog(commands.Cog, name="News"):
                 sources=sources,
                 published_ts=float(ev.get("published_ts", new_item.published_ts)),
                 score=int(ev.get("score", new_item.score)),
+                image_url=str(img_url) if img_url else None,
             )
             await msg.edit(embed=updated_embed, allowed_mentions=discord.AllowedMentions.none())
             ev["publishers"] = next_publishers
             ev["urls"] = urls_map
+            if img_url:
+                ev["image_url"] = str(img_url)
             logger.info("Embed berita diperbarui dengan sumber tambahan %s: %s", new_item.publisher, ev.get("title"))
             return True
         except (discord.NotFound, discord.Forbidden) as exc:
@@ -1476,6 +1542,12 @@ class NewsCog(commands.Cog, name="News"):
                 channel_resolved = True
 
             sources_list = [(s.publisher, s.url) for s in cluster.sources]
+            image_url = cluster.primary.image_url
+            if not image_url:
+                for s in cluster.sources:
+                    if s.image_url:
+                        image_url = s.image_url
+                        break
             embed = build_news_embed(
                 title=cluster.primary.title,
                 url=cluster.primary.url,
@@ -1483,6 +1555,7 @@ class NewsCog(commands.Cog, name="News"):
                 sources=sources_list,
                 published_ts=cluster.published_ts,
                 score=cluster.score,
+                image_url=image_url,
             )
 
             message_id: Optional[int] = None
@@ -1512,6 +1585,7 @@ class NewsCog(commands.Cog, name="News"):
                 "urls": urls_map,
                 "title": cluster.primary.title,
                 "snippet": cluster.primary.snippet,
+                "image_url": image_url,
                 "message_id": message_id,
                 "published_ts": cluster.published_ts,
                 "posted_ts": now_ts,
