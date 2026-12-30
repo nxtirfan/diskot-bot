@@ -242,7 +242,7 @@ _EXCLUDE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
         r"\bserambi\s+mypertamina\b",
         r"\bperiksa\s+keandalan\s+fasilitas\b",
         r"\b(?:polres|pencurian|perampokan|kdrt|penganiayaan|pelecehan|narkoba|penipuan\s+tiket|calo|remisi\s+natal|pembunuhan\s+di\s+rumah|sebelum\s+tewas\s+di\s+rumah)\b",
-        r"\b(?:private\s+placement|rights\s+issue|buyback|dividen|yield\s+sbn|lelang\s+sun|sukuk|laporan\s+keuangan|margin\s+sawit|risiko\s+korporasi|rekomendasi\s+saham|intip\s+rekomendasi|saham\s+pilihan|cermati\s+saham|cermati\s+emiten|top\s+gainers|top\s+losers|window\s+dressing|cek\s+proyeksinya|proyeksi\s+bitcoin|harga\s+emas|per\s+terendah|miras)\b",
+        r"\b(?:private\s+placement|rights\s+issue|buyback|dividen|yield\s+sbn|lelang\s+sun|sukuk|obligasi|prospek\s+pasar|laporan\s+keuangan|margin\s+sawit|risiko\s+korporasi|rekomendasi\s+saham|intip\s+rekomendasi|saham\s+pilihan|cermati\s+saham|cermati\s+emiten|top\s+gainers|top\s+losers|window\s+dressing|cek\s+proyeksinya|proyeksi\s+bitcoin|harga\s+emas|per\s+terendah|miras)\b",
         r"\b(?:ihsg|rupiah)\s+(?:dibuka|ditutup|sesi\s+[12]|bergerak\s+(?:terbatas|stagnan)|melemah\s+0[.,]\d+|menguat\s+0[.,]\d+)\b",
         r"\bstagnan\s+di\s+rp\b",
         r"\bbagi\s+kado\b",
@@ -1095,12 +1095,34 @@ class NewsCog(commands.Cog, name="News"):
 
         pending_raw = raw.get("pending_items", [])
         self.pending_items = {}
+        active_feed_urls = {f.url for f in FEEDS}
         if isinstance(pending_raw, list):
             for entry in pending_raw:
                 if isinstance(entry, dict):
                     item = NewsItem.from_dict(entry)
-                    if item is not None:
-                        self.pending_items[item.key] = item
+                    if item is None:
+                        continue
+                    # Buang pending dari feed yang sudah dihapus & hitung ulang skor pakai aturan terbaru.
+                    if item.feed_url and item.feed_url not in active_feed_urls:
+                        continue
+                    new_score, new_topics = score_article(item.title, item.snippet)
+                    if new_score < MIN_IMPACT_SCORE:
+                        continue
+                    self.pending_items[item.key] = NewsItem(
+                        key=item.key,
+                        publisher=item.publisher,
+                        feed_url=item.feed_url,
+                        title=item.title,
+                        url=item.url,
+                        snippet=item.snippet,
+                        published_ts=item.published_ts,
+                        has_pub_date=item.has_pub_date,
+                        score=new_score,
+                        matched_topics=new_topics,
+                        tokens=item.tokens,
+                        distinctive_tokens=item.distinctive_tokens,
+                        is_video=item.is_video,
+                    )
 
         posted_raw = raw.get("posted_events", [])
         self.posted_events = []
