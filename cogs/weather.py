@@ -307,6 +307,24 @@ class BmkgNowcastAlert:
     has_thunder: bool
 
 
+def bmkg_dry_emoji(desc: str, cloud_cover: int) -> Optional[str]:
+    """Petakan deskripsi prakiraan BMKG ke emoji langit kering (tanpa ikon hujan palsu)."""
+    text = (desc or "").strip().lower()
+    if not text or text == "-":
+        return None
+    if "cerah berawan" in text:
+        return "🌤️"
+    if "cerah" in text:
+        return "☀️"
+    if "kabut" in text or "asap" in text:
+        return "🌫️"
+    if "berawan tebal" in text or "mendung" in text or "hujan" in text or "petir" in text or "badai" in text:
+        return "☁️" if cloud_cover >= 70 else "⛅"
+    if "berawan" in text:
+        return "⛅"
+    return None
+
+
 @dataclass(frozen=True)
 class WeatherSnapshot:
     fetched_at: float
@@ -333,7 +351,7 @@ class WeatherSnapshot:
             return True
         if self.bmkg_nowcast is not None:
             return True
-        return self.precip_mm >= 0.2
+        return self.precip_mm >= 0.5
 
     def rain_emoji(self) -> str:
         if (self.bmkg_nowcast is not None and self.bmkg_nowcast.has_thunder) or self.radar_intensity >= 3 or self.wmo_code in _STORM_WMO_CODES:
@@ -354,9 +372,15 @@ class WeatherSnapshot:
                 return nick
             short_city = city[: max(1, 32 - len(f" {temp_i}° {emoji}Hujan"))].rstrip()
             return f"{short_city} {temp_i}° {emoji}Hujan"[:32]
-        _, dry_emoji = describe_wmo(self.wmo_code)
-        if self.wmo_code >= 51:
-            dry_emoji = "☁️" if self.cloud_cover >= 70 else "⛅"
+        bmkg_emoji: Optional[str] = None
+        if self.bmkg_forecast:
+            bmkg_emoji = bmkg_dry_emoji(self.bmkg_forecast[0].desc, self.cloud_cover)
+        if bmkg_emoji is not None:
+            dry_emoji = bmkg_emoji
+        else:
+            _, dry_emoji = describe_wmo(self.wmo_code)
+            if self.wmo_code >= 51:
+                dry_emoji = "☁️" if self.cloud_cover >= 70 else "⛅"
         nick = f"{city} {temp_i}° {dry_emoji}{self.next_rain_prob}%"
         if len(nick) <= 32:
             return nick
@@ -647,8 +671,8 @@ class WeatherCog(commands.Cog, name="Weather"):
                     )
                 )
 
-            # Ambil peluang hujan terdekat (jam berikutnya bila tersedia)
-            next_prob = hourly[1].rain_prob if len(hourly) > 1 else (hourly[0].rain_prob if hourly else 0)
+            # Ambil peluang hujan slot jam berjalan (hourly[0]); contoh slot 13:00 = rentang 13:00-14:00
+            next_prob = hourly[0].rain_prob if hourly else 0
 
             bmkg_loc, bmkg_points = await self._fetch_bmkg()
             bmkg_nowcast = await self._fetch_bmkg_nowcast()
@@ -730,7 +754,7 @@ class WeatherCog(commands.Cog, name="Weather"):
         label = snap.bmkg_location or self.bot.config.weather_label
         embed = discord.Embed(
             title=f"{cond_emoji} Cuaca — {label}",
-            description=f"**{cond_text}** (Open-Meteo + BMKG)",
+            description=f"**{cond_text}** (Model Open-Meteo + BMKG; `%` bukan radar real-time)",
             color=0x3498DB if snap.next_rain_prob >= 50 else 0xF1C40F,
         )
         embed.add_field(
@@ -744,7 +768,7 @@ class WeatherCog(commands.Cog, name="Weather"):
             inline=True,
         )
         embed.add_field(
-            name="Peluang Hujan Terdekat",
+            name="Peluang Hujan (Jam Ini, Open-Meteo)",
             value=f"**{snap.next_rain_prob}%**",
             inline=True,
         )
