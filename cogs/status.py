@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import datetime
 import logging
 import time
 from typing import TYPE_CHECKING, Dict, Literal, Optional, Set
+try:
+    from zoneinfo import ZoneInfo
+except Exception:
+    ZoneInfo = None  # type: ignore[assignment]
 
 import discord
 from discord.ext import commands, tasks
@@ -13,6 +18,37 @@ if TYPE_CHECKING:
 logger = logging.getLogger("diskot.status")
 
 MAX_NICK_LENGTH = 32
+CLOCK_ACTIVITY_PREFIX = "🕒 "
+
+_TZ_OFFSETS: Dict[str, int] = {
+    "Asia/Jakarta": 7,
+    "Asia/Makassar": 8,
+    "Asia/Jayapura": 9,
+}
+_TZ_LABELS: Dict[str, str] = {
+    "Asia/Jakarta": "WIB",
+    "Asia/Makassar": "WITA",
+    "Asia/Jayapura": "WIT",
+}
+
+
+def format_clock_activity(tz_name: str = "Asia/Jakarta", now_ts: Optional[float] = None) -> str:
+    name = (tz_name or "").strip() or "Asia/Jakarta"
+    tz: datetime.tzinfo
+    try:
+        if ZoneInfo is None:
+            raise LookupError("zoneinfo unavailable")
+        tz = ZoneInfo(name)
+    except Exception:
+        tz = datetime.timezone(datetime.timedelta(hours=_TZ_OFFSETS.get(name, 0)))
+    base_dt = (
+        datetime.datetime.now(tz=datetime.timezone.utc)
+        if now_ts is None
+        else datetime.datetime.fromtimestamp(now_ts, tz=datetime.timezone.utc)
+    )
+    local_dt = base_dt.astimezone(tz)
+    label = _TZ_LABELS.get(name) or local_dt.tzname() or "UTC"
+    return f"{CLOCK_ACTIVITY_PREFIX}{local_dt:%H:%M} {label}"
 
 
 def format_uptime(seconds: float) -> str:
@@ -126,64 +162,39 @@ class StatusCog(commands.Cog, name="Status"):
         return 0
 
     async def _sync_presence(self) -> None:
-        uptime_s = time.monotonic() - self.started_at
-        target_id = self._target_channel_id()
-
-        # Prioritaskan headline berita / jam lokal (Playing) dari NewsCog bila tersedia
+        # Prioritaskan headline berita (Playing) bila NewsCog aktif dan ada headline valid;
+        # bila tidak ada atau news nonaktif, tampilkan jam lokal (WIB) + jumlah orang di voice.
         news_cog = self.bot.get_cog("News")
-        news_text: Optional[str] = None
+        activity_text: Optional[str] = None
         if news_cog is not None and hasattr(news_cog, "get_activity_text"):
-            news_text = news_cog.get_activity_text()
-        if news_text is not None:
-            news_text = news_text.strip()
+            activity_text = news_cog.get_activity_text()
+        if activity_text is not None:
+            activity_text = activity_text.strip()
 
-        if news_text:
-            is_clock = news_text.startswith("🕒 ")
-            if is_clock:
-                humans = self._target_voice_humans()
-                if humans > 0:
-                    news_text = f"{news_text} | {humans} di voice"
-            presence_key = f"playing:{news_text}"
-            if presence_key != self._last_presence and self.bot.ws is not None:
-                prev_key = self._last_presence
-                try:
-                    activity = discord.Game(name=news_text)
-                    await self.bot.change_presence(activity=activity, status=discord.Status.online)
-                    self._last_presence = presence_key
-                    prev_is_clock = bool(prev_key and prev_key.startswith("playing:🕒 "))
-                    if prev_key is None or not is_clock or not prev_is_clock:
-                        logger.info("Presence diperbarui menjadi Playing: %s", news_text)
-                    else:
-                        logger.debug("Presence diperbarui menjadi Playing: %s", news_text)
-                except discord.HTTPException:
-                    logger.debug("Gagal update presence berita", exc_info=True)
-        elif news_text is None:
-            presence_text = f"/cuaca | Up {format_uptime(uptime_s)}"
-            for guild in self.bot.guilds:
-                if target_id is not None and guild.get_channel(target_id) is not None:
-                    connected, humans, ch_name = self._voice_snapshot(guild)
-                    if connected:
-                        if humans > 0:
-                            presence_text = f"{humans} orang di voice • Up {format_uptime(uptime_s)}"
-                        else:
-                            presence_text = f"Up {format_uptime(uptime_s)} • /cuaca"
-                    elif uptime_s >= 20:
-                        presence_text = "Reconnecting voice..."
-                    break
+        if not activity_text:
+            tz_name = getattr(self.bot.config, "weather_timezone", "Asia/Jakarta")
+            activity_text = format_clock_activity(tz_name)
 
-            presence_key = f"listening:{presence_text}"
-            if presence_key != self._last_presence and self.bot.ws is not None:
-                prev_key = self._last_presence
-                try:
-                    activity = discord.Activity(type=discord.ActivityType.listening, name=presence_text)
-                    await self.bot.change_presence(activity=activity, status=discord.Status.online)
-                    self._last_presence = presence_key
-                    if prev_key is None or not prev_key.startswith("listening:"):
-                        logger.info("Presence diperbarui menjadi Listening: %s", presence_text)
-                    else:
-                        logger.debug("Presence diperbarui menjadi Listening: %s", presence_text)
-                except discord.HTTPException:
-                    logger.debug("Gagal update presence", exc_info=True)
+        is_clock = activity_text.startswith(CLOCK_ACTIVITY_PREFIX)
+        if is_clock:
+            humans = self._target_voice_humans()
+            if humans > 0:
+                activity_text = f"{activity_text} | {humans} di voice"
+
+        presence_key = f"playing:{activity_text}"
+        if presence_key != self._last_presence and self.bot.ws is not None:
+            prev_key = self._last_presence
+            try:
+                activity = discord.Game(name=activity_text)
+                await self.bot.change_presence(activity=activity, status=discord.Status.online)
+                self._last_presence = presence_key
+                prev_is_clock = bool(prev_key and prev_key.startswith(f"playing:{CLOCK_ACTIVITY_PREFIX}"))
+                if prev_key is None or not is_clock or not prev_is_clock:
+                    logger.info("Presence diperbarui menjadi Playing: %s", activity_text)
+                else:
+                    logger.debug("Presence diperbarui menjadi Playing: %s", activity_text)
+            except discord.HTTPException:
+                logger.debug("Gagal update presence", exc_info=True)
 
     async def _apply_status(self, *, force: bool = False) -> None:
         # 1. Presence: prioritaskan headline berita / jam lokal (Playing) dari NewsCog bila tersedia

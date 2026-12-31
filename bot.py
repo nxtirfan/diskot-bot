@@ -63,12 +63,6 @@ class DiskotBot(commands.Bot):
 
     async def on_ready(self) -> None:
         assert self.user is not None
-        if not self.config.news_enabled:
-            activity = discord.Activity(
-                type=discord.ActivityType.listening,
-                name=f"/help | {len(self.guilds)} server",
-            )
-            await self.change_presence(activity=activity, status=discord.Status.online)
         self.logger.info("Bot online sebagai %s (ID: %s) | %d server", self.user, self.user.id, len(self.guilds))
 
     async def on_command_error(self, ctx: commands.Context[DiskotBot], error: commands.CommandError) -> None:
