@@ -325,6 +325,20 @@ def bmkg_dry_emoji(desc: str, cloud_cover: int) -> Optional[str]:
     return None
 
 
+def bmkg_rain_emoji(desc: str) -> Optional[str]:
+    """Deteksi apakah deskripsi prakiraan BMKG menandakan hujan, dan kembalikan emoji yang sesuai."""
+    text = (desc or "").strip().lower()
+    if not text or text == "-":
+        return None
+    if ("petir" in text or "badai" in text or ("hujan" in text and "lebat" in text)):
+        return "⛈️"
+    if ("gerimis" in text) or ("hujan" in text and "ringan" in text):
+        return "🌦️"
+    if "hujan" in text:
+        return "🌧️"
+    return None
+
+
 @dataclass(frozen=True)
 class WeatherSnapshot:
     fetched_at: float
@@ -346,19 +360,37 @@ class WeatherSnapshot:
     radar_intensity: int = 0  # 0=none, 1=light, 2=moderate, 3=heavy
     bmkg_nowcast: Optional[BmkgNowcastAlert] = None
 
+    def _bmkg_rain_signal(self) -> Optional[str]:
+        if not self.bmkg_forecast:
+            return None
+        return bmkg_rain_emoji(self.bmkg_forecast[0].desc)
+
     def is_raining_now(self) -> bool:
         if self.radar_overhead is True:
             return True
         if self.bmkg_nowcast is not None:
             return True
-        return self.precip_mm >= 0.5
+        # Open-Meteo current.precipitation adalah akumulasi 15 menit (0.1mm/15m ≈ 0.4mm/jam).
+        if self.precip_mm >= 0.1:
+            return True
+        return self._bmkg_rain_signal() is not None
 
     def rain_emoji(self) -> str:
-        if (self.bmkg_nowcast is not None and self.bmkg_nowcast.has_thunder) or self.radar_intensity >= 3 or self.wmo_code in _STORM_WMO_CODES:
+        bmkg_rain = self._bmkg_rain_signal()
+        if (
+            (self.bmkg_nowcast is not None and self.bmkg_nowcast.has_thunder)
+            or self.radar_intensity >= 3
+            or self.wmo_code in _STORM_WMO_CODES
+            or bmkg_rain == "⛈️"
+        ):
             return "⛈️"
         if self.radar_intensity == 1 and self.bmkg_nowcast is None:
             return "🌦️"
-        if self.wmo_code in _LIGHT_RAIN_WMO_CODES and self.bmkg_nowcast is None and self.radar_intensity < 2:
+        if (
+            (self.wmo_code in _LIGHT_RAIN_WMO_CODES or bmkg_rain == "🌦️")
+            and self.bmkg_nowcast is None
+            and self.radar_intensity < 2
+        ):
             return "🌦️"
         return "🌧️"
 
